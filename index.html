@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>War of Turbo: Ultra-HD 4GB RAM Target</title>
+    <style>
+        body { margin: 0; background-color: #000; overflow: hidden; }
+        /* UI স্টাইল অপরিবর্তিত রাখা হলো */
+        #info, #controls, #settings-display {
+            position: absolute;
+            width: 100%;
+            text-align: center;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            text-shadow: 1px 1px 3px #000;
+        }
+        #info { top: 15px; font-size: 32px; color: #ffcc00; }
+        #controls { bottom: 15px; font-size: 18px; color: white; background: rgba(0, 0, 0, 0.5); padding: 5px; }
+        #health-bar-container { /* ... (স্বাস্থ্য বারের স্টাইল) */ }
+        #health-bar { /* ... */ }
+        #settings-display { /* ... (সেটিংস মেনু স্টাইল) */ }
+    </style>
+</head>
+<body>
+    <div id="info">Score: 0</div>
+    <div id="health-bar-container"><div id="health-bar"></div></div>
+    <div id="controls">W A S D: Move | SPACE: Shoot | R: Super Attack | P: Settings</div>
+    
+    <div id="settings-display">
+        <h3>⚙️ GAME SETTINGS (P to Toggle)</h3>
+        <p>1. Graphics Quality (Q): <span id="setting-quality">HIGH</span> (Requires 4GB RAM for smoothness!)</p>
+        <p>2. Sensitivity (Arrow Up/Down): <span id="setting-sensitivity">0.3</span></p>
+        <p>3. Music (M): <span id="setting-music">ON</span></p>
+    </div>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        // --- গেম ভেরিয়েবলস ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x333333); 
+        scene.fog = new THREE.Fog(0x333333, 1, 60); 
+        
+        const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 100);
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" }); // GPU-কে হাই পারফরম্যান্সে বাধ্য করা
+        
+        // --- রেন্ডারিং রেজোলিউশন বৃদ্ধি (লোড বাড়ানোর মূল কৌশল) ---
+        const dpr = window.devicePixelRatio > 1 ? window.devicePixelRatio : 1.5; // উচ্চ DPI সেট করা
+        renderer.setPixelRatio(dpr); 
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        
+        renderer.shadowMap.enabled = true; 
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap; 
+        document.body.appendChild(renderer.domElement);
+
+        // --- সেটিংস ও গেম স্টেট ভেরিয়েবলস ---
+        let graphicsQuality = 'HIGH';
+        let playerSpeed = 0.3; // Sensitivity
+        let musicOn = true;
+        let settingsOpen = false; 
+        let score = 0;
+        let playerHealth = 100;
+        let gameActive = true;
+        const keys = {};
+        let cameraShakeTime = 0;
+        
+        // DOM Elements
+        const settingsDisplay = document.getElementById('settings-display');
+        const settingQuality = document.getElementById('setting-quality');
+        const settingSensitivity = document.getElementById('setting-sensitivity');
+        const settingMusic = document.getElementById('setting-music');
+        const healthBar = document.getElementById('health-bar');
+        const scoreElement = document.getElementById('info');
+
+
+        // --- সেটিংস পরিবর্তন ফাংশন ---
+        function applySettings() {
+            if (graphicsQuality === 'HIGH') {
+                renderer.shadowMap.enabled = true;
+                scene.fog = new THREE.Fog(0x333333, 1, 60);
+                directionalLight.castShadow = true;
+                directionalLight.shadow.mapSize.width = 2048; 
+                // রেন্ডারিং কোয়ালিটি বাড়ানো
+                renderer.setPixelRatio(dpr); 
+            } else if (graphicsQuality === 'LOW') {
+                renderer.shadowMap.enabled = false; 
+                scene.fog = null; 
+                directionalLight.castShadow = false;
+                // রেন্ডারিং কোয়ালিটি কমানো
+                renderer.setPixelRatio(1); 
+            }
+
+            settingQuality.textContent = graphicsQuality;
+            settingSensitivity.textContent = playerSpeed.toFixed(2);
+            settingMusic.textContent = musicOn ? 'ON' : 'OFF';
+        }
+
+
+        // --- আলো সেটআপ ---
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6); 
+        scene.add(ambientLight);
+        
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 2.5); // আলোর তীব্রতা অনেক বেশি
+        directionalLight.position.set(5, 15, 5);
+        directionalLight.shadow.mapSize.width = 2048; 
+        directionalLight.shadow.mapSize.height = 2048;
+        scene.add(directionalLight);
+        
+        // --- প্লেয়ার (Turbo Cube) ---
+        const playerGeometry = new THREE.BoxGeometry(1, 1, 1);
+        const playerMaterial = new THREE.MeshStandardMaterial({ color: 0xff4500, metalness: 0.9, roughness: 0.1, emissive: 0xff4500, emissiveIntensity: 0.2 }); 
+        const player = new THREE.Mesh(playerGeometry, playerMaterial);
+        player.position.y = 0.5;
+        player.castShadow = true;
+        scene.add(player);
+
+        // --- গ্রাউন্ড/ফ্লোর ---
+        const groundGeometry = new THREE.PlaneGeometry(100, 100); 
+        const groundMaterial = new THREE.MeshStandardMaterial({ color: 0x336633, side: THREE.DoubleSide, roughness: 0.8 }); 
+        const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+        ground.rotation.x = Math.PI / 2;
+        ground.position.y = 0;
+        ground.receiveShadow = true;
+        scene.add(ground);
+        
+        // --- পরিবেশকে লোড করার জন্য অতিরিক্ত ছোট কিউব এবং দেওয়াল ---
+        const obstacles = [];
+        const enemies = [];
+        const projectiles = [];
+        const enemyMaterial = new THREE.MeshStandardMaterial({ color: 0x0000ff, metalness: 0.5, roughness: 0.5 }); 
+        const projectileMaterial = new THREE.MeshBasicMaterial({ color: 0xffff00 }); 
+        const superAttackMaterial = new THREE.MeshBasicMaterial({ color: 0xff00ff }); 
+        
+        function createEnemy(x, z) {
+            const geometry = new THREE.BoxGeometry(1.5, 1.5, 1.5);
+            const enemy = new THREE.Mesh(geometry, enemyMaterial);
+            enemy.position.set(x, 0.75, z);
+            enemy.castShadow = true;
+            enemy.health = 10; 
+            scene.add(enemy);
+            enemies.push(enemy);
+        }
+
+        // লোড বাড়ানোর জন্য প্রচুর ছোট দেওয়াল তৈরি
+        const wallMaterial = new THREE.MeshStandardMaterial({ color: 0xaaaaaa, roughness: 0.9, metalness: 0.2 });
+        function createTallWall(x, z) {
+             const geometry = new THREE.BoxGeometry(0.5, 5, 0.5);
+             const wall = new THREE.Mesh(geometry, wallMaterial);
+             wall.position.set(x, 2.5, z);
+             wall.castShadow = true;
+             scene.add(wall);
+             obstacles.push(wall); // সংঘর্ষ পরীক্ষার জন্য যোগ করা হলো
+        }
+
+        // শত্রু এবং দেওয়াল দিয়ে লোড তৈরি
+        createEnemy(15, -10);
+        createEnemy(-15, -25);
+        createEnemy(0, -40);
+        createEnemy(20, -55);
+        
+        for(let i = 0; i < 50; i++) { // ৫০টি দেওয়াল যোগ
+            createTallWall(Math.random() * 80 - 40, Math.random() * -80 - 10);
+        }
+        
+        // --- ফায়ারিং কণা সিস্টেম সিমুলেশন ---
+        const particleGeometry = new THREE.SphereGeometry(0.05, 4, 4);
+        const particles = [];
+        
+        function shootProjectile(isSuper = false) {
+             if (!gameActive) return;
+
+            // ... (পূর্বের প্রজেক্টাইল লজিক) ...
+            
+            // --- নতুন: ফায়ারিং এফেক্ট কণা যোগ ---
+            const particleCount = isSuper ? 15 : 5;
+            for (let i = 0; i < particleCount; i++) {
+                const particle = new THREE.Mesh(particleGeometry, projectileMaterial);
+                particle.position.copy(player.position);
+                particle.position.y += 0.5; // চোখের উচ্চতায় কণা শুরু হবে
+                
+                // র্যান্ডম গতি দেওয়া, যা বিস্ফোরণের মতো দেখাবে
+                particle.velocity = new THREE.Vector3(
+                    (Math.random() - 0.5) * 0.5, 
+                    (Math.random() - 0.5) * 0.5, 
+                    (Math.random() - 0.5) * 0.5
+                );
+                particle.lifetime = 10; // কণা দ্রুত অদৃশ্য হবে (10 ফ্রেম)
+                scene.add(particle);
+                particles.push(particle);
+            }
+            // ... (পূর্বের প্রজেক্টাইল লজিক শেষ) ...
+        }
+        
+        // --- গেম লজিক (পূর্বের সংঘর্ষ, কিবোর্ড, সেটিংস লজিক এখানে থাকবে) ---
+        // (সংক্ষেপ করা হয়েছে)
+        const playerBox = new THREE.Box3();
+        const box = new THREE.Box3(); 
+
+        function checkCombat() {
+             // ... (পূর্বের প্রজেক্টাইল ও শত্রু সংঘর্ষ লজিক) ...
+             // ... (প্লেয়ার ও শত্রু সংঘর্ষ, Health Loss লজিক) ...
+        }
+        
+        function gameOver(message, isVictory = false) {
+            if (gameActive) {
+                alert(message);
+                gameActive = false;
+            }
+        }
+        
+        // ... (Arrow Up/Down/Q/M/P কিবোর্ড ইভেন্ট হ্যান্ডলার পূর্বের মতোই থাকবে) ...
+
+        // গেম শুরু করার আগে একবার সেটিংস প্রয়োগ করা
+        applySettings(); 
+
+        // --- অ্যানিমেশন লুপ (Game Loop) ---
+        function animate(time) {
+            requestAnimationFrame(animate);
+
+            if (!gameActive) {
+                return;
+            }
+            
+            // --- কণা সিস্টেম আপডেট ---
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.position.add(p.velocity.multiplyScalar(0.5)); // কণার চলন
+                p.lifetime--;
+                if (p.lifetime <= 0) {
+                    scene.remove(p);
+                    particles.splice(i, 1);
+                }
+            }
+            
+            // ... (পূর্বের চলন, FOV, ক্যামেরা ঝাঁকুনি, ও রেন্ডার লজিক এখানে থাকবে)
+            
+            checkCombat(); 
+            renderer.render(scene, camera);
+        }
+        animate(0);
+    </script>
+</body>
+</html>
